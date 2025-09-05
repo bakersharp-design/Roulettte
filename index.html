@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>American Roulette with Dozen Bets, Chips & Bankroll</title>
+  <style>
+    canvas {
+      background: #2c3e50;
+      display: block;
+      margin: 20px auto;
+      border-radius: 50%;
+    }
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      background-color: #2c3e50;
+      color: #ecf0f1;
+    }
+    input, select, button {
+      padding: 10px;
+      font-size: 16px;
+      margin: 10px 5px;
+    }
+    h1 {
+      margin-top: 20px;
+    }
+    #bankroll {
+      font-weight: bold;
+      font-size: 18px;
+      margin-bottom: 10px;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/physicsjs@0.7.0/physicsjs-full.min.js"></script>
+</head>
+<body>
+
+  <h1>🇺🇸 American Roulette</h1>
+  <div id="bankroll">Bankroll: $1000</div>
+
+  <p>
+    Bet on number (0–36 or 00), "red", "black", "odd", "even", "dozen1", "dozen2", or "dozen3"
+  </p>
+  <input id="betInput" placeholder="e.g. 17, red, odd, dozen1" />
+  
+  <select id="chipSelect" title="Choose chip value">
+    <option value="1">$1</option>
+    <option value="5">$5</option>
+    <option value="10" selected>$10</option>
+    <option value="25">$25</option>
+    <option value="100">$100</option>
+  </select>
+
+  <button onclick="startSpin()">Spin</button>
+
+  <canvas id="canvas" width="400" height="400"></canvas>
+
+  <h2 id="wheelResult">🎯 Number: ?</h2>
+  <div id="resultMessage">Place your bet above.</div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const center = { x: 200, y: 200, r: 160 };
+
+    const slots = [
+      "0", "00", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+      "10", "11", "12", "13", "14", "15", "16", "17", "18",
+      "19", "20", "21", "22", "23", "24", "25", "26", "27",
+      "28", "29", "30", "31", "32", "33", "34", "35", "36"
+    ];
+
+    const redSlots = ["1","3","5","7","9","12","14","16","18",
+                      "19","21","23","25","27","30","32","34","36"];
+    const blackSlots = ["2","4","6","8","10","11","13","15","17",
+                        "20","22","24","26","28","29","31","33","35"];
+
+    let bankroll = 1000;
+    const bankrollEl = document.getElementById('bankroll');
+
+    let world, ballBody, wheelBody;
+
+    Physics(function(worldInstance) {
+      world = worldInstance;
+
+      world.add(Physics.behavior('world-constraint', {
+        min: { x: 0, y: 0 },
+        max: { x: 400, y: 400 }
+      }));
+
+      world.add(Physics.behavior('body-collision-detection'));
+      world.add(Physics.behavior('body-impulse-response'));
+      world.add(Physics.behavior('sweep-prune'));
+      world.add(Physics.behavior('drag', { strength: 0.02 }));
+
+      wheelBody = Physics.body('circle', {
+        x: center.x,
+        y: center.y,
+        radius: center.r,
+        treatment: 'static'
+      });
+
+      ballBody = Physics.body('circle', {
+        x: center.x + center.r - 10,
+        y: center.y,
+        radius: 8,
+        vx: -0.5,
+        vy: -0.2,
+        restitution: 0.9,
+        cof: 0.99
+      });
+
+      world.add([wheelBody, ballBody]);
+
+      Physics.util.ticker.on(function(time) {
+        world.step(time);
+      });
+
+      world.on('step', render);
+    });
+
+    function render() {
+      ctx.clearRect(0, 0, 400, 400);
+
+      // Draw wheel circle
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, center.r, 0, Math.PI * 2);
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = '#ecf0f1';
+      ctx.stroke();
+
+      // Draw ball
+      ctx.beginPath();
+      ctx.arc(ballBody.state.pos.get(0), ballBody.state.pos.get(1), 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    function updateBankroll() {
+      bankrollEl.textContent = `Bankroll: $${bankroll}`;
+    }
+
+    function startSpin() {
+      const inputRaw = document.getElementById('betInput').value.trim().toLowerCase();
+      const chipValue = Number(document.getElementById('chipSelect').value);
+
+      if (chipValue > bankroll) {
+        document.getElementById('resultMessage').textContent = `❌ You don't have enough bankroll for that bet.`;
+        return;
+      }
+
+      // Validate bet input
+      const validBets = slots.map(s => s.toLowerCase())
+        .concat(["red", "black", "odd", "even", "dozen1", "dozen2", "dozen3"]);
+
+      if (!validBets.includes(inputRaw)) {
+        document.getElementById('resultMessage').textContent = "❌ Invalid bet. Use number, 'red', 'black', 'odd', 'even', 'dozen1', 'dozen2', or 'dozen3'.";
+        return;
+      }
+
+      // Deduct bet from bankroll
+      bankroll -= chipValue;
+      updateBankroll();
+
+      document.getElementById('resultMessage').textContent = "🎲 Spinning...";
+      document.getElementById('wheelResult').textContent = "🎯 Number: ?";
+
+      ballBody.state.pos.set(center.x + center.r - 10, center.y);
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 5 + Math.random() * 2;
+      ballBody.state.vel.set(Math.cos(angle) * speed, Math.sin(angle) * speed);
+
+      setTimeout(() => evaluateResult(inputRaw, chipValue), 4500);
+    }
+
+    function evaluateResult(bet, chipValue) {
+      const dx = ballBody.state.pos.get(0) - center.x;
+      const dy = ballBody.state.pos.get(1) - center.y;
+      const angle = (Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2);
+
+      const index = Math.floor(angle / (2 * Math.PI) * slots.length);
+      const result = slots[index];
+
+      document.getElementById('wheelResult').textContent = `🎯 Number: ${result}`;
+
+      let win = false;
+      let payoutMultiplier = 0;
+
+      // Check wins & payout multiplier
+      if (bet === result.toLowerCase()) {
+        win = true;
+        payoutMultiplier = 35;  // straight number pays 35:1
+      } else if (bet === "red" && redSlots.includes(result)) {
+        win = true;
+        payoutMultiplier = 1;   // red pays 1:1
+      } else if (bet === "black" && blackSlots.includes(result)) {
+        win = true;
+        payoutMultiplier = 1;
+      } else if (bet === "odd" && parseInt(result) % 2 === 1) {
+        win = true;
+        payoutMultiplier = 1;
+      } else if (bet === "even" && parseInt(result) % 2 === 0 && result !== "0" && result !== "00") {
+        win = true;
+        payoutMultiplier = 1;
+      } else if (bet === "dozen1" && parseInt(result) >= 1 && parseInt(result) <= 12) {
+        win = true;
+        payoutMultiplier = 2;  // dozen pays 2:1
+      } else if (bet === "dozen2" && parseInt(result) >= 13 && parseInt(result) <= 24) {
+        win = true;
+        payoutMultiplier = 2;
+      } else if (bet === "dozen3" && parseInt(result) >= 25 && parseInt(result) <= 36) {
+        win = true;
+        payoutMultiplier = 2;
+      }
+
+      if (win) {
+        const winnings = chipValue * (payoutMultiplier + 1); // return bet + payout
+        bankroll += winnings;
+        document.getElementById('resultMessage').textContent = `🎉 You WON $${winnings}! The ball landed on ${result}.`;
+      } else {
+        document.getElementById('resultMessage').textContent = `😢 You lost. The ball landed on ${result}.`;
+      }
+      updateBankroll();
+    }
+
+    updateBankroll();
+  </script>
+
+</body>
+</html>
